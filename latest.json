@@ -1,8 +1,8 @@
 {
-  "versionCode": 12,
-  "versionName": "0.3.7-alpha",
-  "apkUrl": "https://github.com/zB1ElGs/Monster-Tracker-Releases/releases/download/v0.3.7-alpha/Monster-Tracker-release.apk",
-  "sha256": "2b0b13a019316501c29e32ed44963f685dcb4f964047fffdaca82235b1155cff",
-  "sizeBytes": 15029978,
-  "notes": "Aplicativo independente de registro de consumo. Confira as notas da versao antes de publicar."
+  "versionCode": 13,
+  "versionName": "0.5.0-alpha",
+  "apkUrl": "https://github.com/zB1ElGs/Monster-Tracker-Releases/releases/download/v0.5.0-alpha/Monster-Tracker-release.apk",
+  "sha256": "90dde05586ab62c63dca0589df5188d69d0af2b1f59c29e2a8a5e2b9b419c4bc",
+  "sizeBytes": 15062746,
+  "notes": "Login persistente, sincronização privada, melhorias no perfil, amigos, interface e sistema de atualizações."
 }
