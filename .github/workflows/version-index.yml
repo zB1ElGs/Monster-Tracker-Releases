@@ -1,0 +1,101 @@
+name: Atualizar indice publico de versoes
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag publicada (ex.: v0.3.7-alpha)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-version-index
+  cancel-in-progress: false
+
+jobs:
+  index:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Conferir release publicada e gerar indice
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || exit 1
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,publishedAt,body,assets > "$RUNNER_TEMP/release.json"
+          jq -e --arg tag "$TAG" '.tagName==$tag and .isDraft==false and (.publishedAt!=null and .publishedAt!="")' "$RUNNER_TEMP/release.json" >/dev/null
+          mkdir -p "$RUNNER_TEMP/download"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern update.json --pattern Monster-Tracker-release.apk --dir "$RUNNER_TEMP/download"
+          python3 - <<'PY'
+          import hashlib, json, os, re
+          from pathlib import Path
+          tmp=Path(os.environ["RUNNER_TEMP"])
+          tag=os.environ["TAG"]
+          release=json.loads((tmp/"release.json").read_text())
+          m=json.loads((tmp/"download/update.json").read_text())
+          apk=tmp/"download/Monster-Tracker-release.apk"
+          code=m.get("versionCode")
+          expected="https://github.com/zB1ElGs/Monster-Tracker-Releases/releases/download/"+tag+"/Monster-Tracker-release.apk"
+          assert type(code) is int and 0<code<=2147483647
+          assert m["versionName"]==tag[1:] and m["apkUrl"]==expected
+          assert re.fullmatch("[a-f0-9]{64}",m["sha256"])
+          size=apk.stat().st_size
+          assert 0<size<=150*1024*1024
+          assert hashlib.sha256(apk.read_bytes()).hexdigest()==m["sha256"]
+          path=Path("latest.json")
+          if path.exists():
+              old=json.loads(path.read_text())
+              if old["versionCode"]>code:
+                  raise SystemExit("Uma versao superior ja esta no indice. Nenhum downgrade permitido.")
+              if old["versionCode"]==code and (old["sha256"]!=m["sha256"] or old["apkUrl"]!=expected):
+                  raise SystemExit("Codigo de versao ja utilizado por outro APK.")
+          index={**m,"sizeBytes":size,"notes":(release.get("body") or "")[:1500]}
+          path.write_text(json.dumps(index,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+          print("Indice validado:", m["versionName"], code)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add latest.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Atualiza indice publico para $TAG"
+            git push origin HEAD:main
+          fi
+      - name: Preparar site estatico
+        if: vars.ENABLE_PAGES == 'true'
+        run: |
+          mkdir -p _site
+          cp latest.json _site/latest.json
+          printf '%s\n' '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Monster Tracker</title><h1>Monster Tracker</h1><p><a href="latest.json">Informações da versão</a></p><p><a href="https://github.com/zB1ElGs/Monster-Tracker-Releases/releases">Downloads</a></p></html>' > _site/index.html
+      - name: Empacotar site
+        if: vars.ENABLE_PAGES == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  pages:
+    if: vars.ENABLE_PAGES == 'true'
+    needs: index
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Publicar site
+        id: deploy
+        uses: actions/deploy-pages@v4
